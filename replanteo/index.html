@@ -356,14 +356,26 @@ function startGPS(){
     toast(m[err.code]||"Error de GPS");if(err.code===1){S.gpsOn=false;navigator.geolocation.clearWatch(watchId);watchId=null;renderChips()}
   },{enableHighAccuracy:true,maximumAge:0,timeout:30000});
 }
-let hx=0,hy=0;
+let hx=0,hy=0,oriN=0;
+const ORI_MIN=6;            // lecturas buenas seguidas antes de volver a usar la brújula
+function resetCompass(){hx=0;hy=0;oriN=0;S.heading=null;schedule()}
 function onOri(e){
   let h=null;
-  if(typeof e.webkitCompassHeading==="number"&&!isNaN(e.webkitCompassHeading))h=e.webkitCompassHeading;
-  else if(e.alpha!=null&&(e.absolute||e.type==="deviceorientationabsolute"))h=(360-e.alpha)%360;
-  if(h==null)return;
-  const so=(screen.orientation&&screen.orientation.angle)||window.orientation||0;h=(h+so+360)%360;
-  const k=0.25;hx=hx*(1-k)+Math.cos(h*D2R)*k;hy=hy*(1-k)+Math.sin(h*D2R)*k;
+  if(typeof e.webkitCompassHeading==="number"&&!isNaN(e.webkitCompassHeading)){
+    if(e.webkitCompassHeading<0)return;                       // iPhone: brújula sin calibrar
+    h=e.webkitCompassHeading;
+  }else if(e.alpha!=null){
+    if(e.type==="deviceorientationabsolute"){if(e.absolute===false)return}   // lectura relativa: no sirve para el norte
+    else if(!e.absolute)return;
+    h=(360-e.alpha)%360;
+  }
+  if(h==null||isNaN(h))return;
+  const so=(screen.orientation&&typeof screen.orientation.angle==="number")?screen.orientation.angle:(typeof window.orientation==="number"?window.orientation:0);
+  h=(h+so+360)%360;
+  if(oriN===0){hx=Math.cos(h*D2R);hy=Math.sin(h*D2R)}          // tras reiniciar, partir de la lectura nueva (sin mezclar con la vieja)
+  else{const k=0.25;hx=hx*(1-k)+Math.cos(h*D2R)*k;hy=hy*(1-k)+Math.sin(h*D2R)*k}
+  oriN++;
+  if(oriN<ORI_MIN)return;                                        // mientras se estabiliza, el mapa queda con el norte arriba
   S.heading=(Math.atan2(hy,hx)/D2R+360)%360;S.cmpOn=true;schedule();
 }
 async function startCompass(){
@@ -375,7 +387,16 @@ async function startCompass(){
 }
 let wake=null;
 async function keepAwake(){try{if("wakeLock" in navigator&&!wake){wake=await navigator.wakeLock.request("screen");wake.addEventListener("release",()=>wake=null)}}catch(e){}}
-document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&S.gpsOn)keepAwake()});
+document.addEventListener("visibilitychange",()=>{
+  if(document.visibilityState==="hidden"){resetCompass();return}
+  if(S.gpsOn)keepAwake();
+  if(S.cmpOn){                                                   // al volver: reiniciar el sensor y descartar lo viejo
+    resetCompass();
+    ["deviceorientationabsolute","deviceorientation"].forEach(t=>window.removeEventListener(t,onOri,true));
+    window.addEventListener("ondeviceorientationabsolute" in window?"deviceorientationabsolute":"deviceorientation",onOri,true);
+    if(S.view==="mapa"&&S.mapFollow)mapAviso("Brújula reiniciándose… mueve el celular en forma de 8 si el norte no cuadra.");
+  }
+});
 function startSensors(){startGPS();startCompass();keepAwake();renderAll()}
 $("#btn-sensors").onclick=startSensors;$("#chip-cmp").onclick=startCompass;$("#chip-gps").onclick=startSensors;$("#btn-sensors2").onclick=startSensors;
 
