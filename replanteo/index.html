@@ -48,6 +48,16 @@ main{flex:1;min-height:0;overflow:auto;position:relative}
 /* El mapa es un cuadrado más grande que la pantalla para poder girarlo sin que se vean esquinas vacías */
 #map{position:absolute;left:50%;top:50%;width:150vmax;height:150vmax;margin:-75vmax 0 0 -75vmax;transform-origin:50% 50%;background:#9aa39c repeating-linear-gradient(45deg,transparent 0 14px,rgba(255,255,255,.18) 14px 15px);touch-action:none}
 .rt{display:inline-block;transform:rotate(var(--rot,0deg))}
+/* Nivel de burbuja mientras se marca un punto */
+#level{position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 64px);transform:translateX(-50%);z-index:2500;display:flex;align-items:center;gap:12px;background:var(--bar);color:var(--bar-fg);padding:8px 14px 8px 8px;border-radius:999px;box-shadow:0 4px 18px rgba(0,0,0,.35)}
+#level .ring{position:relative;flex:none;width:84px;height:84px;border-radius:50%;background:radial-gradient(circle,#2a3a30 0 60%,#1d2a22 61%);border:2px solid #6f7d74;overflow:hidden}
+#level .ring:before,#level .ring:after{content:"";position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);border-radius:50%}
+#level .ring:before{width:26px;height:26px;border:2px solid #cfd8d0}   /* zona de nivel (±2°) */
+#level .ring:after{width:84px;height:1px;border-radius:0;background:rgba(207,216,208,.35);box-shadow:0 0 0 0 transparent}
+#level .bub{position:absolute;left:50%;top:50%;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;background:#e3a92b;box-shadow:inset -3px -3px 6px rgba(0,0,0,.25),inset 3px 3px 6px rgba(255,255,255,.5);transition:transform .08s linear}
+#level.ok .bub{background:#3fbf73}
+#level .lv-txt b{display:block;font:700 22px/1 var(--f-display);font-variant-numeric:tabular-nums}
+#level .lv-txt span{font-size:12px;opacity:.85}
 /* el recuadro del nombre va en el texto (que no gira), no en la etiqueta de Leaflet (que gira con el mapa) */
 #map .lbl-tip{background:transparent!important;border:0!important;box-shadow:none!important;padding:0!important}
 #map .lbl-tip .rt{background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:4px;padding:2px 6px}
@@ -257,6 +267,7 @@ label.lbl{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var
 </div>
 <input type="file" id="file" hidden>
 <div id="toast" hidden></div>
+<div id="level" hidden aria-live="polite"><div class="ring"><div class="bub" id="lv-bub"></div></div><div class="lv-txt"><b id="lv-deg">—</b><span id="lv-msg">Nivela el celular</span></div></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
@@ -360,6 +371,7 @@ let hx=0,hy=0,oriN=0;
 const ORI_MIN=6;            // lecturas buenas seguidas antes de volver a usar la brújula
 function resetCompass(){hx=0;hy=0;oriN=0;S.heading=null;schedule()}
 function onOri(e){
+  if(e.beta!=null&&e.gamma!=null){S.tilt={b:e.beta,g:e.gamma};if(S.sampling)renderLevel()}
   let h=null;
   if(typeof e.webkitCompassHeading==="number"&&!isNaN(e.webkitCompassHeading)){
     if(e.webkitCompassHeading<0)return;                       // iPhone: brújula sin calibrar
@@ -417,29 +429,45 @@ $("#avg").onchange=e=>{S.avgSecs=+e.target.value;save()};
 $("#btn-mark").onclick=()=>{
   if(S.sampling)return;
   if(!S.pos){toast("Todavía no hay señal GPS.");return}
-  const secs=S.avgSecs;S.sampling={samples:[S.pos],t0:Date.now()};
-  $("#btn-mark").disabled=true;$("#prog").hidden=false;
+  if(!S.cmpOn)startCompass();                                   // el nivel usa el mismo sensor que la brújula
+  const secs=S.avgSecs;S.sampling={samples:[S.pos],t0:Date.now(),tilts:[]};
+  $("#btn-mark").disabled=true;$("#prog").hidden=false;$("#level").hidden=false;renderLevel();
   const iv=setInterval(()=>{
     const el=(Date.now()-S.sampling.t0)/1000;$("#prog-bar").style.width=Math.min(100,el/secs*100)+"%";
     $("#btn-mark").textContent="Promediando… "+Math.max(0,Math.ceil(secs-el))+" s";
+    if(S.tilt)S.sampling.tilts.push(Math.hypot(S.tilt.b,S.tilt.g));
     if(el>=secs){clearInterval(iv);finishMark()}
   },200);
 };
+const LV_OK=2, LV_MAX=10;                                        // grados: verde dentro de ±2°, borde del círculo = 10°
+function renderLevel(){
+  const L=$("#level");if(!S.sampling){L.hidden=true;return}
+  if(!S.tilt){$("#lv-deg").textContent="—";$("#lv-msg").textContent="Sin sensor de nivel";return}
+  let b=S.tilt.b,g=S.tilt.g;
+  if(Math.abs(b)>90){b=b>0?180-b:-180-b}                         // celular boca abajo: tomar el ángulo pequeño
+  const t=Math.hypot(b,g), R=31, k=Math.min(1,t/LV_MAX)/(t||1);
+  // la burbuja sube hacia el lado más alto (como un nivel de verdad)
+  $("#lv-bub").style.transform=`translate(${(-g*k*R).toFixed(1)}px,${(b*k*R).toFixed(1)}px)`;
+  L.classList.toggle("ok",t<=LV_OK);
+  $("#lv-deg").textContent=t.toFixed(1)+"°";
+  $("#lv-msg").textContent=t<=LV_OK?"Nivelado ✓ — no lo muevas":(t<5?"Casi: ajusta un poco":"Pon el celular plano sobre la estaca");
+}
 function finishMark(){
-  const sm=S.sampling.samples;S.sampling=null;
+  const sm=S.sampling.samples,tl=S.sampling.tilts;S.sampling=null;$("#level").hidden=true;
+  const tiltAvg=tl.length?tl.reduce((a,v)=>a+v,0)/tl.length:null;
   let w=0,la=0,lo=0,ac=0;sm.forEach(p=>{const k=1/Math.max(p.acc,1)**2;w+=k;la+=p.lat*k;lo+=p.lon*k;ac+=p.acc});
   const m={lat:la/w,lon:lo/w};
   const spread=Math.sqrt(sm.reduce((s,p)=>{const v=enu(m,p);return s+v.e*v.e+v.n*v.n},0)/sm.length);
   const tg=S.targets[S.idx];const r=tg?rel(tg,m):null;
   const custom=$("#mark-name").value.trim();
-  const mark={id:Date.now().toString(36),label:custom||(tg&&r.d<15?tg.name:"Marca "+(S.marks.length+1)),lat:m.lat,lon:m.lon,
+  const mark={tilt:tiltAvg!=null?+tiltAvg.toFixed(1):null,id:Date.now().toString(36),label:custom||(tg&&r.d<15?tg.name:"Marca "+(S.marks.length+1)),lat:m.lat,lon:m.lon,
     acc:+(ac/sm.length).toFixed(1),spread:+spread.toFixed(2),n:sm.length,t:new Date().toISOString(),
     target:tg?tg.name:null,dE:r?+r.e.toFixed(2):null,dN:r?+r.n.toFixed(2):null,dist:r?+r.d.toFixed(2):null,
     alt:sm.filter(p=>p.alt!=null).length?+(sm.filter(p=>p.alt!=null).reduce((s,p)=>s+p.alt,0)/sm.filter(p=>p.alt!=null).length).toFixed(1):null};
   S.marks.push(mark);save();$("#mark-name").value="";
   $("#btn-mark").disabled=false;$("#btn-mark").textContent="Marcar punto aquí";$("#prog").hidden=true;$("#prog-bar").style.width="0";
   if(navigator.vibrate)navigator.vibrate([60,40,60]);
-  toast("Guardado «"+mark.label+"» · ±"+mark.acc+" m"+(r?" · a "+fmtM(r.d)+" m del punto":""));
+  toast("Guardado «"+mark.label+"» · ±"+mark.acc+" m"+(r?" · a "+fmtM(r.d)+" m del punto":"")+(mark.tilt!=null?" · nivel "+mark.tilt+"°":""));
   mapDirty=true;renderAll();
 }
 
