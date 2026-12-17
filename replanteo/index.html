@@ -446,8 +446,10 @@ function renderLevel(){
   let b=S.tilt.b,g=S.tilt.g;
   if(Math.abs(b)>90){b=b>0?180-b:-180-b}                         // celular boca abajo: tomar el ángulo pequeño
   const t=Math.hypot(b,g), R=31, k=Math.min(1,t/LV_MAX)/(t||1);
-  // la burbuja sube hacia el lado más alto (como un nivel de verdad)
-  $("#lv-bub").style.transform=`translate(${(-g*k*R).toFixed(1)}px,${(b*k*R).toFixed(1)}px)`;
+  // La burbuja va hacia el lado más alto, como un nivel de verdad.
+  // beta > 0: el borde de arriba del celular está más alto → la burbuja sube (y negativa).
+  // gamma > 0: el borde derecho está más bajo → la burbuja va a la izquierda (x negativa).
+  $("#lv-bub").style.transform=`translate(${(-g*k*R).toFixed(1)}px,${(-b*k*R).toFixed(1)}px)`;
   L.classList.toggle("ok",t<=LV_OK);
   $("#lv-deg").textContent=t.toFixed(1)+"°";
   $("#lv-msg").textContent=t<=LV_OK?"Nivelado ✓ — no lo muevas":(t<5?"Casi: ajusta un poco":"Pon el celular plano sobre la estaca");
