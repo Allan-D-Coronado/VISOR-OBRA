@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#16241c">
 <title>Replanteo de Terreno</title>
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="lib/leaflet.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
 <style>
@@ -134,6 +134,23 @@ label.lbl{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var
 .leaflet-container{font-family:var(--f-body)}
 .map-ctl{position:absolute;right:calc(10px + env(safe-area-inset-right,0px));top:10px;z-index:1000;display:flex;flex-direction:column;gap:6px}
 .map-ctl .btn{min-height:42px;padding:8px 12px;font-size:14px;box-shadow:0 2px 8px rgba(0,0,0,.25)}
+/* Lados, consejos, respaldo */
+.lados{display:flex;flex-wrap:wrap;justify-content:center;gap:6px}
+.lados span{font:600 14px/1 var(--f-body);font-variant-numeric:tabular-nums;padding:7px 10px;border-radius:999px;background:var(--card);border:1px solid var(--line)}
+.lados span.ok{border-color:var(--ok);color:var(--ok)}
+.hint{font-size:13px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+.hint:empty{display:none}
+.tbl{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+.tbl td,.tbl th{padding:6px 4px;border-bottom:1px solid var(--line);text-align:left}
+.tbl th{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:600}
+.tbl td.n{text-align:right;font-family:var(--f-mono)}
+.banner{border:2px solid var(--warn);color:var(--fg);background:var(--card);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+.banner b{color:var(--warn)}
+.badge{display:inline-block;min-width:18px;padding:2px 5px;margin-left:4px;border-radius:999px;background:var(--accent);color:var(--accent-fg);font:700 11px/14px var(--f-body);letter-spacing:0;vertical-align:2px}
+.chk{grid-column:1/-1;display:flex;align-items:center;gap:8px;font-size:14px}
+.chk input{width:22px;height:22px;accent-color:var(--accent)}
+.res{font-size:15px;display:flex;flex-direction:column;gap:4px}
+.res b{font:700 26px/1 var(--f-display);font-variant-numeric:tabular-nums}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -165,6 +182,8 @@ label.lbl{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var
             <button class="btn" id="next" aria-label="Punto siguiente">›</button>
           </div>
 
+          <div class="lados" id="t-lados" aria-label="Distancias desde los puntos vecinos"></div>
+
           <div class="dial-wrap">
             <svg id="dial" viewBox="-110 -110 220 220" role="img" aria-label="Brújula con dirección al punto">
               <circle r="104" fill="var(--card)" stroke="var(--line)" stroke-width="2"/>
@@ -194,6 +213,7 @@ label.lbl{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var
             <div><b id="off-ew">—</b><span id="off-ew-l">Este / Oeste</span></div>
           </div>
           <div class="status" id="status">—</div>
+          <div class="hint" id="hint"></div>
 
           <div class="card" style="display:flex;flex-direction:column;gap:10px">
             <div class="row">
@@ -239,6 +259,20 @@ label.lbl{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var
           <button class="btn" id="btn-sensors2">Activar GPS y brújula</button>
         </div>
       </div>
+      <div class="card" id="lados-card" style="display:flex;flex-direction:column;gap:10px">
+        <h2>Lados del plano</h2>
+        <p class="small muted">Distancias horizontales (las del plano). En una loma la cinta sobre el suelo mide más.</p>
+        <div id="lados-tbl"></div>
+      </div>
+      <div class="card" style="display:flex;flex-direction:column;gap:10px">
+        <h2>Medir entre dos puntos</h2>
+        <p class="small muted">Para diagonales o cualquier par. Si los dos ya tienen marca, compara con el GPS.</p>
+        <div class="row">
+          <div style="flex:1 1 120px"><label class="lbl" for="mp-a">Desde</label><select id="mp-a"></select></div>
+          <div style="flex:1 1 120px"><label class="lbl" for="mp-b">Hasta</label><select id="mp-b"></select></div>
+        </div>
+        <div class="res" id="mp-res"></div>
+      </div>
       <div class="list" id="tlist"></div>
     </section>
 
@@ -246,12 +280,22 @@ label.lbl{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var
     <section class="view" id="v-marcas" hidden>
       <div class="card" style="display:flex;flex-direction:column;gap:10px">
         <h2>Puntos marcados en campo</h2>
-        <p class="small muted">Se guardan en este celular. Envíalos a Google Earth o pégalos en Claude para tener la ubicación real del terreno.</p>
+        <p class="small muted">Se guardan solo en este celular. El GPS del celular puede fallar de 3 a 10 m aunque diga ±3 m: úsalo para encontrar la zona; el mojón definitivo lo da la cinta. La altitud del GPS no sirve para niveles.</p>
         <div class="row">
           <button class="btn primary" id="exp-kml">Exportar KML</button>
           <button class="btn" id="exp-csv">Exportar CSV</button>
           <button class="btn" id="exp-copy">Copiar para Claude</button>
         </div>
+        <div class="row">
+          <button class="btn" id="exp-json">Respaldo completo</button>
+          <label class="btn" for="file">Restaurar respaldo</label>
+        </div>
+      </div>
+      <div class="banner" id="bk-banner" hidden></div>
+      <div class="card" id="avg-card" hidden style="display:flex;flex-direction:column;gap:10px">
+        <h2>Promedio por punto</h2>
+        <p class="small muted">Junta las marcas del mismo punto. Sirve de verdad si las tomas en horas o días distintos; varias seguidas en el mismo rato casi no mejoran.</p>
+        <div class="list" id="avglist"></div>
       </div>
       <div class="list" id="mlist"></div>
       <textarea id="copy-fallback" class="mono small" style="width:100%;min-height:160px" hidden readonly></textarea>
@@ -262,24 +306,24 @@ label.lbl{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var
     <button role="tab" data-v="nav" aria-selected="true">Navegar</button>
     <button role="tab" data-v="mapa" aria-selected="false">Mapa</button>
     <button role="tab" data-v="puntos" aria-selected="false">Puntos</button>
-    <button role="tab" data-v="marcas" aria-selected="false">Marcas</button>
+    <button role="tab" data-v="marcas" aria-selected="false">Marcas<span class="badge" id="bk-badge" hidden></span></button>
   </nav>
 </div>
 <input type="file" id="file" hidden>
 <div id="toast" hidden></div>
 <div id="level" hidden aria-live="polite"><div class="ring"><div class="bub" id="lv-bub"></div></div><div class="lv-txt"><b id="lv-deg">—</b><span id="lv-msg">Nivela el celular</span></div></div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="lib/leaflet.js"></script>
+<script src="lib/jszip.min.js"></script>
 <script>
 "use strict";
 const $=s=>document.querySelector(s);
 const D2R=Math.PI/180, R=6371008.8;
 const LS="replanteo.v1";
-const S={targets:[],shapes:[],fileName:"",idx:0,marks:[],avgSecs:15,pos:null,heading:null,gpsOn:false,cmpOn:false,sampling:null,view:"nav"};
+const S={targets:[],shapes:[],fileName:"",idx:0,marks:[],avgSecs:15,pos:null,heading:null,gpsOn:false,cmpOn:false,sampling:null,view:"nav",lastBackup:null,lastOpen:null};
 
 /* ---------- almacenamiento ---------- */
-function save(){try{localStorage.setItem(LS,JSON.stringify({targets:S.targets,shapes:S.shapes,fileName:S.fileName,idx:S.idx,marks:S.marks,avgSecs:S.avgSecs}))}catch(e){}}
+function save(){try{localStorage.setItem(LS,JSON.stringify({targets:S.targets,shapes:S.shapes,fileName:S.fileName,idx:S.idx,marks:S.marks,avgSecs:S.avgSecs,lastBackup:S.lastBackup,lastOpen:S.lastOpen}))}catch(e){}}
 function load(){try{const d=JSON.parse(localStorage.getItem(LS)||"null");if(d)Object.assign(S,d)}catch(e){}}
 
 /* ---------- geometría ---------- */
@@ -304,6 +348,35 @@ function polyStats(pts){
   let A=0,P=0;for(let i=0;i<xy.length;i++){const p=xy[i],q=xy[(i+1)%xy.length];A+=p.e*q.n-q.e*p.n;P+=Math.hypot(q.e-p.e,q.n-p.n)}
   return{area:Math.abs(A)/2,per:P};
 }
+function ptName(p,fb){const t=S.targets.find(t=>rel(t,p).d<0.05);return t?t.name:fb}
+/* Lados de los polígonos y líneas del KML, con el nombre del punto que coincide con cada vértice */
+function allLados(){
+  const out=[],seen=new Set();
+  S.shapes.forEach(s=>{const n=s.pts.length,last=s.type==="poly"?n:n-1,sep=s.type==="poly"?" · V":" · ";
+    for(let k=0;k<last;k++){const a=s.pts[k],b=s.pts[(k+1)%n];
+      const A=ptName(a,s.name+sep+(k+1)),B=ptName(b,s.name+sep+((k+1)%n+1));
+      const key=[A,B].sort().join("|");if(A===B||seen.has(key))continue;seen.add(key);
+      const r=rel(a,b);out.push({a:A,b:B,d:r.d,az:r.b,shape:s.name})}});
+  return out;
+}
+/* Vecinos del punto: los lados que llegan a él; si el archivo no tiene polígonos, los 3 puntos más cercanos */
+function vecinos(i){
+  const t=S.targets[i];if(!t)return[];
+  const ls=allLados().filter(l=>l.a===t.name||l.b===t.name).map(l=>({name:l.a===t.name?l.b:l.a,d:l.d}));
+  if(ls.length)return ls;
+  return S.targets.filter((x,j)=>j!==i).map(x=>({name:x.name,d:rel(t,x).d})).sort((a,b)=>a.d-b.d).slice(0,3);
+}
+/* Promedio de las marcas de un punto (cada marca pesa igual: son sesiones distintas) */
+function avgOf(name){
+  const all=S.marks.filter(m=>m.target===name),ms=all.filter(m=>!m.skip);if(!ms.length)return null;
+  const lat=ms.reduce((a,m)=>a+m.lat,0)/ms.length,lon=ms.reduce((a,m)=>a+m.lon,0)/ms.length;
+  let sep=0;for(let i=0;i<ms.length;i++)for(let j=i+1;j<ms.length;j++)sep=Math.max(sep,rel(ms[i],ms[j]).d);
+  const ts=ms.map(m=>Date.parse(m.t)),hrs=(Math.max(...ts)-Math.min(...ts))/36e5;
+  const tg=S.targets.find(t=>t.name===name),r=tg?rel(tg,{lat,lon}):null;
+  return{name,lat,lon,n:ms.length,total:all.length,sep,hrs,r,t:new Date(Math.max(...ts)).toISOString()};
+}
+/* Distancia "adelante / a la derecha" según hacia dónde apunta la parte de arriba del celular */
+function relDir(r,hd){const a=((r.b-hd+540)%360)-180;return{a,f:r.d*Math.cos(a*D2R),s:r.d*Math.sin(a*D2R)}}
 const fmtM=d=>d<10?d.toFixed(2):d<100?d.toFixed(1):Math.round(d).toLocaleString("es");
 
 /* ---------- KML / KMZ ---------- */
@@ -342,15 +415,44 @@ async function readFile(file){
     const main=names.find(n=>/(^|\/)doc\.kml$/i.test(n))||names[0];
     text=await zip.file(main).async("string");
   }else text=new TextDecoder().decode(buf);
+  if(/^\s*\{/.test(text)){
+    let d;try{d=JSON.parse(text)}catch(e){throw new Error("El archivo no es un respaldo válido.")}
+    if(!d||d.app!=="replanteo"||!Array.isArray(d.marks))throw new Error("El archivo no es un respaldo de esta app.");
+    return{backup:d};
+  }
   return parseKML(text);
 }
 $("#file").addEventListener("change",async e=>{
   const f=e.target.files[0];if(!f)return;
-  try{const r=await readFile(f);S.targets=r.targets;S.shapes=r.shapes;S.fileName=f.name.replace(/\.(kml|kmz)$/i,"");S.idx=0;save();
+  try{const r=await readFile(f);
+    if(r.backup){restore(r.backup);e.target.value="";return}
+    S.targets=r.targets;S.shapes=r.shapes;S.fileName=f.name.replace(/\.(kml|kmz)$/i,"");S.idx=0;save();
     toast(r.targets.length+" puntos cargados de "+f.name);mapDirty=true;renderAll();if(S.view!=="nav")show("nav")}
   catch(err){toast(err.message||"No se pudo leer el archivo.")}
   e.target.value="";
 });
+
+/* ---------- respaldo ---------- */
+function restore(d){
+  const ids=new Set(S.marks.map(m=>m.id));const nuevas=d.marks.filter(m=>m&&m.id&&!ids.has(m.id));
+  S.marks=S.marks.concat(nuevas).sort((a,b)=>a.t<b.t?-1:1);
+  let txt=nuevas.length+" marcas recuperadas";
+  if(Array.isArray(d.targets)&&d.targets.length&&(!S.targets.length||confirm("¿Usar también los puntos del respaldo («"+(d.fileName||"terreno")+"») en lugar de los cargados ahora?"))){
+    S.targets=d.targets;S.shapes=d.shapes||[];S.fileName=d.fileName||"";S.idx=0;txt+=" y "+d.targets.length+" puntos";fitted=false}
+  S.lastBackup=new Date().toISOString();save();mapDirty=true;renderAll();toast(txt+".");
+}
+const unsaved=()=>S.marks.filter(m=>!S.lastBackup||m.t>S.lastBackup).length;
+function markBacked(){S.lastBackup=new Date().toISOString();save();renderBackup()}
+function renderBackup(){
+  const n=unsaved(),bd=$("#bk-badge");bd.hidden=!n;bd.textContent=n;
+  const bn=$("#bk-banner");if(!bn)return;bn.hidden=!n;
+  if(n)bn.innerHTML=`<p><b>${n} ${n===1?"marca sin respaldar":"marcas sin respaldar"}.</b> Solo están en este celular: si se borra el navegador, se pierden. Guarda el respaldo (o envíalo por WhatsApp) antes de salir del terreno.</p><button class="btn primary" onclick="backupJSON()">Guardar respaldo ahora</button>`;
+}
+function backupJSON(){
+  if(!S.marks.length&&!S.targets.length)return toast("No hay nada que respaldar todavía.");
+  const d={app:"replanteo",v:1,fecha:new Date().toISOString(),fileName:S.fileName,targets:S.targets,shapes:S.shapes,marks:S.marks};
+  deliver(base()+"_respaldo_"+stamp()+".json",JSON.stringify(d),"application/json").then(ok=>{if(ok){markBacked();toast("Respaldo listo. Para recuperarlo: Marcas → Restaurar respaldo.")}});
+}
 
 /* ---------- sensores ---------- */
 let watchId=null;
@@ -409,7 +511,7 @@ document.addEventListener("visibilitychange",()=>{
     if(S.view==="mapa"&&S.mapFollow)mapAviso("Brújula reiniciándose… mueve el celular en forma de 8 si el norte no cuadra.");
   }
 });
-function startSensors(){startGPS();startCompass();keepAwake();renderAll()}
+function startSensors(){startGPS();startCompass();keepAwake();try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}renderAll()}
 $("#btn-sensors").onclick=startSensors;$("#chip-cmp").onclick=startCompass;$("#chip-gps").onclick=startSensors;$("#btn-sensors2").onclick=startSensors;
 
 /* ---------- demo ---------- */
@@ -469,7 +571,8 @@ function finishMark(){
   S.marks.push(mark);save();$("#mark-name").value="";
   $("#btn-mark").disabled=false;$("#btn-mark").textContent="Marcar punto aquí";$("#prog").hidden=true;$("#prog-bar").style.width="0";
   if(navigator.vibrate)navigator.vibrate([60,40,60]);
-  toast("Guardado «"+mark.label+"» · ±"+mark.acc+" m"+(r?" · a "+fmtM(r.d)+" m del punto":"")+(mark.tilt!=null?" · nivel "+mark.tilt+"°":""));
+  const nu=unsaved();
+  toast("Guardado «"+mark.label+"» · ±"+mark.acc+" m"+(r?" · a "+fmtM(r.d)+" m del punto":"")+(nu>=3?" · "+nu+" sin respaldar: guarda el respaldo en Marcas":""));
   mapDirty=true;renderAll();
 }
 
@@ -492,18 +595,27 @@ function renderNav(){
   if(!has)return;
   const t=S.targets[S.idx];
   $("#t-name").textContent=t.name;
-  const done=S.marks.some(m=>m.target===t.name);
-  $("#t-sub").textContent=(S.idx+1)+" de "+S.targets.length+(done?" · ya marcado":"");
+  const nm=S.marks.filter(m=>m.target===t.name).length;
+  $("#t-sub").textContent=(S.idx+1)+" de "+S.targets.length+(nm?" · marcado"+(nm>1?" "+nm+" veces":""):"");
+  const marked=new Set(S.marks.map(m=>m.target));
+  $("#t-lados").innerHTML=vecinos(S.idx).map(v=>`<span class="${marked.has(v.name)?"ok":""}">${marked.has(v.name)?"✓ ":""}${esc(v.name)} ${fmtM(v.d)} m</span>`).join("");
   const hd=S.heading;
   $("#rose").setAttribute("transform","rotate("+(hd!=null?-hd:0)+")");
   if(!S.pos){$("#dist").textContent="—";$("#instr").textContent=S.gpsOn?"Esperando señal GPS…":"Activa el GPS para navegar";
-    $("#status").textContent="";$("#status").className="status";$("#off-ns").textContent="—";$("#off-ew").textContent="—";$("#arrow").style.display="none";$("#near").style.display="none";return}
+    $("#status").textContent="";$("#status").className="status";$("#off-ns").textContent="—";$("#off-ew").textContent="—";$("#arrow").style.display="none";$("#near").style.display="none";$("#hint").innerHTML="";return}
   const r=rel(S.pos,t);
   $("#dist").innerHTML=fmtM(r.d)+"<small>m</small>";
-  $("#off-ns").textContent=Math.abs(r.n).toFixed(1)+" m "+(r.n>=0?"N":"S");
-  $("#off-ew").textContent=Math.abs(r.e).toFixed(1)+" m "+(r.e>=0?"E":"O");
-  $("#off-ns-l").textContent=r.n>=0?"Hacia el norte":"Hacia el sur";
-  $("#off-ew-l").textContent=r.e>=0?"Hacia el este":"Hacia el oeste";
+  const rd=hd!=null?relDir(r,hd):null;      // con brújula: adelante / derecha; sin brújula: norte / este
+  if(rd){
+    $("#off-ns").textContent=Math.abs(rd.f).toFixed(1)+" m";$("#off-ew").textContent=Math.abs(rd.s).toFixed(1)+" m";
+    $("#off-ns-l").textContent=(rd.f>=0?"Adelante":"Atrás")+" · "+Math.abs(r.n).toFixed(1)+" "+(r.n>=0?"N":"S");
+    $("#off-ew-l").textContent=(rd.s>=0?"A la derecha":"A la izquierda")+" · "+Math.abs(r.e).toFixed(1)+" "+(r.e>=0?"E":"O");
+  }else{
+    $("#off-ns").textContent=Math.abs(r.n).toFixed(1)+" m "+(r.n>=0?"N":"S");
+    $("#off-ew").textContent=Math.abs(r.e).toFixed(1)+" m "+(r.e>=0?"E":"O");
+    $("#off-ns-l").textContent=r.n>=0?"Hacia el norte":"Hacia el sur";
+    $("#off-ew-l").textContent=r.e>=0?"Hacia el este":"Hacia el oeste";
+  }
   const close=r.d<=6;
   if(close){
     $("#arrow").style.display="none";$("#near").style.display="";
@@ -518,14 +630,21 @@ function renderNav(){
     $("#near").style.display="none";$("#arrow").style.display="";$("#acc-ring").setAttribute("r",0);
     $("#arrow").setAttribute("transform","rotate("+(hd!=null?r.b-hd:r.b)+")");
   }
-  if(close)$("#instr").textContent="Muévete "+Math.abs(r.n).toFixed(1)+" m al "+(r.n>=0?"norte":"sur")+" y "+Math.abs(r.e).toFixed(1)+" m al "+(r.e>=0?"este":"oeste");
+  if(rd&&close)$("#instr").textContent=(rd.f>=0?"Avanza ":"Retrocede ")+Math.abs(rd.f).toFixed(1)+" m y "+Math.abs(rd.s).toFixed(1)+" m a la "+(rd.s>=0?"derecha":"izquierda");
+  else if(rd){const a=Math.abs(rd.a);
+    $("#instr").textContent=a<=15?"Camina de frente":a>=150?"Date la vuelta y camina":"Gira "+Math.round(a)+"° a la "+(rd.a>0?"derecha":"izquierda")+" y camina"}
+  else if(close)$("#instr").textContent="Muévete "+Math.abs(r.n).toFixed(1)+" m al "+(r.n>=0?"norte":"sur")+" y "+Math.abs(r.e).toFixed(1)+" m al "+(r.e>=0?"este":"oeste");
   else $("#instr").textContent="Camina hacia el "+card(r.b)+" ("+Math.round(r.b)+"°)";
   const st=$("#status");
-  if(r.d<=Math.max(1,S.pos.acc)){st.className="status ok";st.textContent="Estás sobre el punto, dentro del margen del GPS (±"+S.pos.acc.toFixed(1)+" m). Marca aquí.";
+  if(r.d<=Math.max(1,S.pos.acc)){st.className="status ok";st.textContent="Estás en la zona del punto (GPS ±"+S.pos.acc.toFixed(1)+" m). Marca aquí y confirma con cinta.";
     if(!nearBuzz&&navigator.vibrate){navigator.vibrate(200);nearBuzz=true}}
   else if(S.pos.acc>10){st.className="status warn";st.textContent="Señal débil (±"+Math.round(S.pos.acc)+" m). Espera a cielo abierto, lejos de árboles y techos."}
   else{st.className="status";st.textContent=hd==null?"Sin brújula: la flecha se lee con el norte arriba del celular.":"Sostén el celular plano, con la parte de arriba al frente."}
   if(r.d>Math.max(3,S.pos.acc*1.5))nearBuzz=false;
+  const tips=[];
+  if(hd!=null)tips.push("Brújula: aleja 1 m el machete, la varilla, la carretilla o el carro; el metal desvía la flecha. Aun limpia falla ±5–10°.");
+  if(r.d<=10)tips.push("El GPS del celular puede fallar de 3 a 10 m aunque diga ±3 m. El mojón definitivo lo da la cinta desde un mojón ya puesto (distancias de arriba).");
+  $("#hint").innerHTML=tips.map(x=>"<span>• "+x+"</span>").join("");
 }
 function renderChips(){
   const p=S.pos;const dg=$("#dot-gps");
@@ -547,6 +666,10 @@ function renderPuntos(){
     `<div><b>${S.targets.length}</b><span>Puntos</span></div>`+
     `<div><b>${S.targets.filter(t=>done.has(t.name)).length}</b><span>Marcados</span></div>`+
     (ps?`<div><b>${ps.area>=10000?(ps.area/10000).toFixed(3)+" ha":Math.round(ps.area).toLocaleString("es")+" m²"}</b><span>Área (perím. ${Math.round(ps.per)} m)</span></div>`:`<div><b>—</b><span>Área</span></div>`);
+  const ls=allLados();$("#lados-card").hidden=!ls.length;
+  $("#lados-tbl").innerHTML=ls.length?`<table class="tbl"><tr><th>Lado</th><th style="text-align:right">Horizontal</th><th style="text-align:right">Rumbo</th></tr>`+
+    ls.map(l=>`<tr><td>${esc(l.a)} – ${esc(l.b)}</td><td class="n">${l.d.toFixed(2)} m</td><td class="n">${Math.round(l.az)}° ${cardS(l.az)}</td></tr>`).join("")+`</table>`:"";
+  fillMedir();
   const L=$("#tlist");L.innerHTML="";
   if(!S.targets.length){L.innerHTML=`<div class="card empty"><p class="muted">Carga tu archivo de Google Earth para ver la lista de puntos.</p><label class="btn primary" for="file">Cargar archivo KML / KMZ</label></div>`;return}
   S.targets.forEach((t,i)=>{
@@ -559,16 +682,37 @@ function renderPuntos(){
   });
 }
 
+function fillMedir(){
+  const a=$("#mp-a"),b=$("#mp-b"),va=a.value,vb=b.value;
+  const opts=S.targets.map((t,i)=>`<option value="${i}">${esc(t.name)}</option>`).join("");
+  a.innerHTML=opts;b.innerHTML=opts;
+  a.value=va&&S.targets[+va]?va:"0";b.value=vb&&S.targets[+vb]?vb:String(Math.min(1,S.targets.length-1));
+  renderMedir();
+}
+function renderMedir(){
+  const A=S.targets[+$("#mp-a").value],B=S.targets[+$("#mp-b").value],o=$("#mp-res");
+  if(!A||!B||A===B){o.innerHTML=`<span class="muted">Elige dos puntos distintos.</span>`;return}
+  const r=rel(A,B);let h=`<span>Plano: <b>${r.d.toFixed(2)} m</b> horizontal</span><span class="muted">Rumbo ${Math.round(r.b)}° (${card(r.b)}) de ${esc(A.name)} a ${esc(B.name)}</span>`;
+  const ma=avgOf(A.name),mb=avgOf(B.name);
+  if(ma&&mb){const g=rel(ma,mb).d,df=g-r.d;h+=`<span>Entre las marcas GPS: ${g.toFixed(2)} m (${df>=0?"+":""}${df.toFixed(2)} m). Si la cinta da otra cosa, manda la cinta.</span>`}
+  o.innerHTML=h;
+}
+$("#mp-a").onchange=renderMedir;$("#mp-b").onchange=renderMedir;
+
 /* ---------- marcas ---------- */
 let pendingDel=null;
 function renderMarcas(){
+  renderBackup();renderAvgs();
   const L=$("#mlist");L.innerHTML="";
   if(!S.marks.length){L.innerHTML=`<div class="card empty"><p class="muted">Aún no hay marcas. En la pestaña Navegar, párate sobre cada punto y toca «Marcar punto aquí».</p></div>`;return}
   S.marks.slice().reverse().forEach(m=>{
     const u=toUTM(m.lat,m.lon);const el=document.createElement("div");el.className="item mark";
     el.innerHTML=`<input type="text" id="lbl-${m.id}" aria-label="Nombre de la marca"><button class="btn" style="min-height:40px;padding:8px 12px">Borrar</button>
-      <span class="coords">${m.lat.toFixed(7)}, ${m.lon.toFixed(7)}<br>UTM ${u.zone}${u.hemi} · ${u.e.toFixed(2)} E · ${u.n.toFixed(2)} N${m.alt!=null?" · alt "+m.alt+" m":""}</span>
+      <span class="coords">${m.lat.toFixed(7)}, ${m.lon.toFixed(7)}<br>UTM ${u.zone}${u.hemi} · ${u.e.toFixed(2)} E · ${u.n.toFixed(2)} N${m.alt!=null?" · alt "+m.alt+" m (GPS, no sirve para niveles)":""}</span>
       <span class="meta">±${m.acc} m · ${m.n} lecturas · dispersión ${m.spread} m · ${new Date(m.t).toLocaleString("es")}${m.target?`<br>Quedó a ${m.dist} m del punto «${esc(m.target)}» (${Math.abs(m.dN)} m al ${m.dN>=0?"norte":"sur"} y ${Math.abs(m.dE)} m al ${m.dE>=0?"este":"oeste"} de él)`:""}</span>`;
+    if(m.target&&S.marks.filter(x=>x.target===m.target).length>1){
+      const c=document.createElement("label");c.className="chk";c.innerHTML=`<input type="checkbox"> Usar en el promedio de «${esc(m.target)}»`;
+      const cb=c.querySelector("input");cb.checked=!m.skip;cb.onchange=()=>{m.skip=!cb.checked;save();mapDirty=true;renderAvgs()};el.appendChild(c)}
     const inp=el.querySelector("input");inp.value=m.label;inp.onchange=()=>{m.label=inp.value.trim()||m.label;save();mapDirty=true};
     const b=el.querySelector("button");b.onclick=()=>{
       if(pendingDel===m.id){S.marks=S.marks.filter(x=>x.id!==m.id);pendingDel=null;save();mapDirty=true;renderAll()}
@@ -577,30 +721,48 @@ function renderMarcas(){
     L.appendChild(el);
   });
 }
+function avgList(){return[...new Set(S.marks.map(m=>m.target).filter(Boolean))].filter(n=>S.marks.filter(m=>m.target===n).length>1).map(avgOf).filter(Boolean)}
+function renderAvgs(){
+  const av=avgList(),C=$("#avg-card"),L=$("#avglist");C.hidden=!av.length;L.innerHTML="";
+  av.forEach(a=>{const u=toUTM(a.lat,a.lon),el=document.createElement("div");el.className="item";
+    const avisos=[];
+    if(a.n>1&&a.hrs<0.5)avisos.push("Todas del mismo rato: vuelve a marcar en otra hora u otro día.");
+    if(a.sep>5)avisos.push(`Marcas muy separadas (${a.sep.toFixed(1)} m): revisa cuál está mal y quítala del promedio.`);
+    el.innerHTML=`<span class="name"></span><span class="tag ok">${a.n} de ${a.total}</span>
+      <span class="meta mono">${a.lat.toFixed(7)}, ${a.lon.toFixed(7)} · UTM ${u.e.toFixed(2)} E ${u.n.toFixed(2)} N</span>
+      <span class="meta">Separación máxima entre marcas ${a.sep.toFixed(2)} m · en ${a.hrs<1?Math.round(a.hrs*60)+" min":a.hrs.toFixed(1)+" h"}${a.r?` · a ${a.r.d.toFixed(2)} m del punto del plano`:""}${avisos.length?"<br><b>"+avisos.join(" ")+"</b>":""}</span>`;
+    el.querySelector(".name").textContent=a.name;L.appendChild(el)});
+}
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 function marksKML(){
+  const pa=avgList().map(a=>`  <Placemark><name>${esc(a.name+" (promedio de "+a.n+")")}</name><description>${esc(`Promedio de ${a.n} marcas, separación máx. ${a.sep.toFixed(2)} m`)}</description><styleUrl>#promedio</styleUrl><Point><coordinates>${a.lon.toFixed(8)},${a.lat.toFixed(8)},0</coordinates></Point></Placemark>`).join("\n");
   const pm=S.marks.map(m=>`  <Placemark><name>${esc(m.label)}</name><description>${esc(`Precisión ±${m.acc} m, ${m.n} lecturas, ${m.t}`+(m.target?`. Objetivo ${m.target}, desvío ${m.dist} m`:""))}</description><styleUrl>#marca</styleUrl><Point><coordinates>${m.lon.toFixed(8)},${m.lat.toFixed(8)},${m.alt??0}</coordinates></Point></Placemark>`).join("\n");
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>${esc((S.fileName||"Terreno")+" — marcado en campo")}</name>\n<Style id="marca"><IconStyle><color>ff0b58e2</color><scale>1.1</scale><Icon><href>http://maps.google.com/mapfiles/kml/paddle/orange-circle.png</href></Icon></IconStyle></Style>\n${pm}\n</Document></kml>`;
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>${esc((S.fileName||"Terreno")+" — marcado en campo")}</name>\n<Style id="marca"><IconStyle><color>ff0b58e2</color><scale>1.1</scale><Icon><href>http://maps.google.com/mapfiles/kml/paddle/orange-circle.png</href></Icon></IconStyle></Style>\n<Style id="promedio"><IconStyle><color>ffe43f7b</color><scale>1.2</scale><Icon><href>http://maps.google.com/mapfiles/kml/paddle/purple-diamond.png</href></Icon></IconStyle></Style>\n${pm}\n${pa}\n</Document></kml>`;
 }
 function marksCSV(){
-  const h="nombre,latitud,longitud,utm_zona,utm_este,utm_norte,altitud_m,precision_m,dispersion_m,lecturas,fecha,objetivo,desvio_m,desvio_norte_m,desvio_este_m";
-  return h+"\n"+S.marks.map(m=>{const u=toUTM(m.lat,m.lon);return[`"${m.label.replace(/"/g,'""')}"`,m.lat.toFixed(8),m.lon.toFixed(8),u.zone+u.hemi,u.e.toFixed(2),u.n.toFixed(2),m.alt??"",m.acc,m.spread,m.n,m.t,m.target?`"${m.target.replace(/"/g,'""')}"`:"",m.dist??"",m.dN??"",m.dE??""].join(",")}).join("\n");
+  const h="nombre,latitud,longitud,utm_zona,utm_este,utm_norte,altitud_m,precision_m,dispersion_m,lecturas,fecha,objetivo,desvio_m,desvio_norte_m,desvio_este_m,tipo";
+  const q=s=>`"${String(s).replace(/"/g,'""')}"`;
+  const rows=S.marks.map(m=>{const u=toUTM(m.lat,m.lon);return[q(m.label),m.lat.toFixed(8),m.lon.toFixed(8),u.zone+u.hemi,u.e.toFixed(2),u.n.toFixed(2),m.alt??"",m.acc,m.spread,m.n,m.t,m.target?q(m.target):"",m.dist??"",m.dN??"",m.dE??"",m.skip?"marca_excluida":"marca"].join(",")});
+  avgList().forEach(a=>{const u=toUTM(a.lat,a.lon);rows.push([q(a.name+" (promedio de "+a.n+")"),a.lat.toFixed(8),a.lon.toFixed(8),u.zone+u.hemi,u.e.toFixed(2),u.n.toFixed(2),"","",a.sep.toFixed(2),a.n,a.t,q(a.name),a.r?a.r.d.toFixed(2):"",a.r?a.r.n.toFixed(2):"",a.r?a.r.e.toFixed(2):"","promedio"].join(","))});
+  return h+"\n"+rows.join("\n");
 }
 async function deliver(name,text,type){
   const blob=new Blob([text],{type});
-  try{const f=new File([blob],name,{type});if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:name});return}}catch(e){if(e&&e.name==="AbortError")return}
+  try{const f=new File([blob],name,{type});if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:name});return true}}catch(e){if(e&&e.name==="AbortError")return false}
   const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1500);
+  return true;
 }
 const stamp=()=>new Date().toISOString().slice(0,16).replace(/[:T]/g,"-");
 const base=()=>(S.fileName||"terreno").replace(/[^\w\-áéíóúñÁÉÍÓÚÑ ]/g,"").trim().replace(/\s+/g,"_");
-$("#exp-kml").onclick=()=>{if(!S.marks.length)return toast("No hay marcas para exportar.");deliver(base()+"_campo_"+stamp()+".kml",marksKML(),"application/vnd.google-earth.kml+xml")};
-$("#exp-csv").onclick=()=>{if(!S.marks.length)return toast("No hay marcas para exportar.");deliver(base()+"_campo_"+stamp()+".csv",marksCSV(),"text/csv")};
+$("#exp-kml").onclick=()=>{if(!S.marks.length)return toast("No hay marcas para exportar.");deliver(base()+"_campo_"+stamp()+".kml",marksKML(),"application/vnd.google-earth.kml+xml").then(ok=>ok&&markBacked())};
+$("#exp-csv").onclick=()=>{if(!S.marks.length)return toast("No hay marcas para exportar.");deliver(base()+"_campo_"+stamp()+".csv",marksCSV(),"text/csv").then(ok=>ok&&markBacked())};
+$("#exp-json").onclick=backupJSON;
 $("#exp-copy").onclick=async()=>{
   if(!S.marks.length)return toast("No hay marcas para copiar.");
   const poly=S.shapes.find(s=>s.type==="poly");const ps=poly?polyStats(poly.pts):null;
   const txt=`Puntos del terreno «${S.fileName||"terreno"}» marcados en campo con GPS de celular (WGS84; UTM calculado).\n`+
     (ps?`Polígono original del KML: ${poly.pts.length} vértices, área ${Math.round(ps.area)} m², perímetro ${Math.round(ps.per)} m.\n`:"")+
-    `\n`+marksCSV();
+    `Ojo: GPS de celular (error real 3–10 m aunque diga ±3 m). La altitud no sirve para niveles. Filas "promedio" = promedio de varias marcas del mismo punto.\n\n`+marksCSV();
   try{await navigator.clipboard.writeText(txt);toast("Copiado. Pégalo en tu chat con Claude.")}
   catch(e){const ta=$("#copy-fallback");ta.hidden=false;ta.value=txt;ta.focus();ta.select();toast("Selecciona y copia el texto de abajo.")}
 };
@@ -610,8 +772,8 @@ let map=null,layers=null,meM=null,meC=null,base1,base2,onSat=true,mapDirty=true,
 function initMap(){
   if(map||!window.L)return;
   map=L.map("map",{zoomControl:false,attributionControl:false,maxZoom:21,touchZoom:"center",bounceAtZoomLimits:false});
-  base1=L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",{maxZoom:21,maxNativeZoom:18,keepBuffer:4,attribution:"Imágenes © Esri"});
-  base2=L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:21,maxNativeZoom:19,keepBuffer:4,attribution:"© OpenStreetMap"});
+  base1=L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",{maxZoom:21,maxNativeZoom:18,keepBuffer:4,crossOrigin:"anonymous",attribution:"Imágenes © Esri"});
+  base2=L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:21,maxNativeZoom:19,keepBuffer:4,crossOrigin:"anonymous",attribution:"© OpenStreetMap"});
   // Si no hay foto a ese acercamiento, usar la del nivel anterior ampliada (en vez de dejar el cuadro en blanco)
   [base1,base2].forEach(b=>{let tm=0,errs=0;
     b.on("tileerror",e=>{
@@ -679,7 +841,8 @@ function renderMap(){
     S.targets.forEach((t,i)=>{L.circleMarker([t.lat,t.lon],{radius:i===S.idx?10:7,color:"#fff",weight:2,fillColor:done.has(t.name)?"#3fbf73":"#ffd34d",fillOpacity:1})
       .bindTooltip('<span class="rt">'+esc(t.name)+'</span>',{permanent:true,direction:"top",offset:[0,-8],className:"lbl-tip"}).on("click",()=>{S.idx=i;nearBuzz=false;save();show("nav")}).addTo(layers)});
     S.marks.forEach(m=>{L.circle([m.lat,m.lon],{radius:m.acc,color:acc,weight:1,fillOpacity:.1,interactive:false}).addTo(layers);
-      L.circleMarker([m.lat,m.lon],{radius:5,color:"#fff",weight:2,fillColor:acc,fillOpacity:1}).bindTooltip(m.label+" (marca)").addTo(layers)});
+      L.circleMarker([m.lat,m.lon],{radius:5,color:"#fff",weight:2,fillColor:acc,fillOpacity:m.skip?.35:1}).bindTooltip(m.label+" (marca)").addTo(layers)});
+    avgList().forEach(a=>L.circleMarker([a.lat,a.lon],{radius:8,color:"#fff",weight:3,fillColor:"#7b3fe4",fillOpacity:1}).bindTooltip(a.name+" (promedio de "+a.n+")").addTo(layers));
     mapDirty=false;
     if(!fitted&&S.targets.length){fitTerrain();fitted=true}
   }
@@ -705,10 +868,14 @@ function show(v){
 document.querySelectorAll("nav.tabs button").forEach(b=>b.onclick=()=>show(b.dataset.v));
 let raf=0,lastList=0;
 function schedule(){if(raf)return;raf=requestAnimationFrame(()=>{raf=0;renderChips();if(S.view==="nav")renderNav();else if(S.view==="mapa")renderMap();else if(S.view==="puntos"&&Date.now()-lastList>3000){lastList=Date.now();renderPuntos()}})}
-function renderAll(){renderChips();renderNav();if(S.view==="puntos")renderPuntos();if(S.view==="marcas")renderMarcas();if(S.view==="mapa")renderMap()}
+function renderAll(){renderBackup();renderChips();renderNav();if(S.view==="puntos")renderPuntos();if(S.view==="marcas")renderMarcas();if(S.view==="mapa")renderMap()}
 let tt=0;function toast(m){const t=$("#toast");t.textContent=m;t.hidden=false;clearTimeout(tt);tt=setTimeout(()=>t.hidden=true,3800)}
 
 load();$("#avg").value=String(S.avgSecs);buildRose();renderAll();
+(()=>{const n=unsaved(),prev=S.lastOpen?Date.parse(S.lastOpen):0;S.lastOpen=new Date().toISOString();save();
+  if(n&&prev&&Date.now()-prev>6*36e5)setTimeout(()=>toast(n+" marcas sin respaldar. Guarda el respaldo en la pestaña Marcas."),1200)})();
+/* Funcionar sin señal: guarda la app, las librerías y el mapa ya visto en el celular */
+if("serviceWorker" in navigator&&(location.protocol==="https:"||location.hostname==="localhost"))navigator.serviceWorker.register("sw.js").catch(()=>{});
 if(navigator.permissions&&navigator.permissions.query){navigator.permissions.query({name:"geolocation"}).then(p=>{if(p.state==="granted"){startGPS();if(!(typeof DeviceOrientationEvent!=="undefined"&&typeof DeviceOrientationEvent.requestPermission==="function"))startCompass()}}).catch(()=>{})}
 </script>
 </body>
